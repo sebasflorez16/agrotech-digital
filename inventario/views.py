@@ -77,6 +77,13 @@ class WarehouseViewSet(viewsets.ModelViewSet):
 class SupplyViewSet(viewsets.ModelViewSet):
     queryset = Supply.objects.all()
     serializer_class = SupplySerializer
+
+    def perform_create(self, serializer):
+        tenant = getattr(self.request, 'tenant', None)
+        if tenant and hasattr(serializer.Meta.model, 'tenant_id'):
+            serializer.save(tenant_id=tenant.id)
+        else:
+            serializer.save()
     permission_classes = [permissions.IsAuthenticated, IsAdminOrReadOnly]
 
     # Permite crear uno o varios insumos (semillas) en una sola petición POST

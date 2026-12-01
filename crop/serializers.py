@@ -104,6 +104,28 @@ class CropInputSerializer(serializers.ModelSerializer):
     def get_crop_name(self, obj):
         return obj.crop.name if obj.crop else None
 
+    def validate(self, attrs):
+        """Evita aplicar más cantidad que el stock disponible del insumo."""
+        from decimal import Decimal, InvalidOperation
+
+        supply = attrs.get('supply') or getattr(self.instance, 'supply', None)
+        qty = attrs.get('quantity')
+        if qty is None and self.instance is not None:
+            qty = self.instance.quantity
+        if supply and qty is not None and supply.quantity is not None:
+            try:
+                qty_dec = Decimal(str(qty))
+            except (InvalidOperation, TypeError, ValueError):
+                qty_dec = None
+            if qty_dec is not None and qty_dec > supply.quantity:
+                raise serializers.ValidationError({
+                    'quantity': (
+                        f"Stock insuficiente: disponible {supply.quantity} "
+                        f"{supply.unit or ''}."
+                    )
+                })
+        return attrs
+
 class CropEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = CropEvent
