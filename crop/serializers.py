@@ -105,23 +105,30 @@ class CropInputSerializer(serializers.ModelSerializer):
         return obj.crop.name if obj.crop else None
 
     def validate(self, attrs):
-        """Evita aplicar más cantidad que el stock disponible del insumo."""
+        """Valida el stock requerido (cantidad nueva o diferencia al editar)."""
         from decimal import Decimal, InvalidOperation
 
-        supply = attrs.get('supply') or getattr(self.instance, 'supply', None)
-        qty = attrs.get('quantity')
-        if qty is None and self.instance is not None:
-            qty = self.instance.quantity
-        if supply and qty is not None and supply.quantity is not None:
+        old_supply = getattr(self.instance, 'supply', None) if self.instance else None
+        old_qty = getattr(self.instance, 'quantity', 0) if self.instance else 0
+        new_supply = attrs.get('supply', old_supply)
+        new_qty = attrs.get('quantity', old_qty)
+
+        if new_supply and new_qty is not None and new_supply.quantity is not None:
             try:
-                qty_dec = Decimal(str(qty))
+                new_qty_dec = Decimal(str(new_qty))
+                if old_supply and old_supply.pk == new_supply.pk:
+                    required = max(
+                        Decimal('0'), new_qty_dec - Decimal(str(old_qty or 0))
+                    )
+                else:
+                    required = new_qty_dec
             except (InvalidOperation, TypeError, ValueError):
-                qty_dec = None
-            if qty_dec is not None and qty_dec > supply.quantity:
+                required = None
+            if required is not None and required > new_supply.quantity:
                 raise serializers.ValidationError({
                     'quantity': (
-                        f"Stock insuficiente: disponible {supply.quantity} "
-                        f"{supply.unit or ''}."
+                        f"Stock insuficiente: disponible {new_supply.quantity} "
+                        f"{new_supply.unit or ''}."
                     )
                 })
         return attrs

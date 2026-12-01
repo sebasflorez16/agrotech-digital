@@ -66,6 +66,46 @@ class TraceabilityService:
         return movement, None
 
     @staticmethod
+    @transaction.atomic
+    def registrar_entrada_insumo(supply, quantity, *, crop=None, labor=None, notas=None):
+        """Devuelve stock y registra un movimiento de entrada (reversión/ajuste)."""
+        from decimal import Decimal, InvalidOperation
+
+        from django.contrib.contenttypes.models import ContentType
+
+        from inventario.models import InventoryMovement
+
+        if not supply:
+            return None, None
+
+        try:
+            qty = Decimal(str(quantity or 0))
+        except (InvalidOperation, TypeError, ValueError):
+            return None, 'Cantidad inválida'
+        if qty <= 0:
+            return None, None
+
+        supply.quantity = (supply.quantity or Decimal('0')) + qty
+        supply.save(update_fields=["quantity", "updated"])
+
+        movement = InventoryMovement.objects.create(
+            tenant_id=supply.tenant_id,
+            content_type=ContentType.objects.get_for_model(supply),
+            object_id=supply.pk,
+            movement_type="entrada",
+            quantity=qty,
+            unit_value=supply.unit_value,
+            crop=crop,
+            labor=labor,
+            notes=notas or "Entrada por reversión de insumo",
+        )
+        logger.info(
+            "Movimiento de entrada registrado: %s -> %s (%s)",
+            supply.name, crop or labor, qty,
+        )
+        return movement, None
+
+    @staticmethod
     def calcular_costo_labor(labor):
-        """Costo total de una labor = insumos + maquinaria + mano de obra."""
+        """Costo total de la labor = insumos + maquinaria + mano de obra."""
         return labor.calcular_costo_total() or 0
