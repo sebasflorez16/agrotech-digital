@@ -68,6 +68,49 @@ class CropInputViewSet(TenantScopedModelMixin, viewsets.ModelViewSet):
             qs = qs.filter(crop_id=crop)
         return qs
 
+    def perform_create(self, serializer):
+        """Crea el insumo y, si viene del inventario, registra la salida y
+        descuenta el stock de forma atómica."""
+        from decimal import Decimal, InvalidOperation
+
+        from django.contrib.contenttypes.models import ContentType
+        from django.db import transaction
+
+        from inventario.models import InventoryMovement, Supply
+
+        with transaction.atomic():
+            crop_input = serializer.save()
+            supply = crop_input.supply
+            if not supply:
+                return
+
+            try:
+                qty = Decimal(str(crop_input.quantity or 0))
+            except (InvalidOperation, TypeError, ValueError):
+                qty = Decimal('0')
+
+            supply = Supply.objects.select_for_update().get(pk=supply.pk)
+            previous = supply.quantity or Decimal('0')
+            supply.quantity = previous - qty
+            supply.save(update_fields=['quantity'])
+
+            tenant = getattr(self.request, 'tenant', None)
+            InventoryMovement.objects.create(
+                tenant_id=getattr(tenant, 'id', None) or crop_input.crop.tenant_id,
+                content_type=ContentType.objects.get_for_model(Supply),
+                object_id=supply.id,
+                crop=crop_input.crop,
+                movement_type='salida',
+                quantity=qty,
+                unit_value=supply.unit_value,
+                origin_location=supply.warehouse.name if supply.warehouse_id else None,
+                notes=(
+                    f"Aplicación en cultivo: {crop_input.crop.name} - "
+                    f"{crop_input.input_type}"
+                ),
+                user=getattr(self.request.user, 'username', '') or '',
+            )
+
 class CropEventViewSet(viewsets.ModelViewSet):
     queryset = CropEvent.objects.all()
     serializer_class = CropEventSerializer
