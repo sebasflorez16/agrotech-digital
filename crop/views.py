@@ -61,6 +61,13 @@ class CropInputViewSet(TenantScopedModelMixin, viewsets.ModelViewSet):
     serializer_class = CropInputSerializer
     permission_classes = [IsAuthenticated, IsAdminOrReadOnly]
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        crop = self.request.query_params.get('crop')
+        if crop:
+            qs = qs.filter(crop_id=crop)
+        return qs
+
 class CropEventViewSet(viewsets.ModelViewSet):
     queryset = CropEvent.objects.all()
     serializer_class = CropEventSerializer

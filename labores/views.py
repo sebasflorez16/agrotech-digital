@@ -29,7 +29,10 @@ class LaborViewSet(viewsets.ModelViewSet):
         fecha_inicio = self.request.query_params.get('fecha_inicio')
         fecha_fin = self.request.query_params.get('fecha_fin')
         if cultivo:
-            queryset = queryset.filter(cultivos__id=cultivo)
+            from django.db.models import Q
+            queryset = queryset.filter(
+                Q(cultivos__id=cultivo) | Q(cultivo_principal_id=cultivo)
+            )
         if responsable:
             queryset = queryset.filter(responsables__id=responsable)
         if estado:
