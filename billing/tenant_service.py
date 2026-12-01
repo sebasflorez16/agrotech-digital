@@ -218,6 +218,35 @@ class TenantService:
             tenant.on_trial = (plan_tier == 'free')
             tenant.save()
 
+        # 4.1 Sembrar catálogos base del nuevo tenant (tipos/catálogo de cultivo).
+        #     Idempotente; evita que un tenant nuevo vea dropdowns vacíos.
+        try:
+            from django.db import connection, transaction as db_transaction
+            from django_tenants.utils import schema_context
+            from crop.management.commands.seed_crop_types import _seed_types, _seed_catalog
+
+            class _SeedSink:
+                def write(self, *args, **kwargs):
+                    pass
+
+            with connection.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM pg_namespace WHERE nspname = %s", [schema_name]
+                )
+                schema_exists = cur.fetchone() is not None
+
+            if schema_exists:
+                # Savepoint: si el seed falla no aborta la creación del tenant.
+                with db_transaction.atomic():
+                    with schema_context(schema_name):
+                        _seed_types(_SeedSink())
+                        _seed_catalog(_SeedSink())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "No se pudieron sembrar catálogos de cultivo para %s: %s",
+                schema_name, exc,
+            )
+
         # 5. Crear dominio si no existe
         Domain.objects.get_or_create(
             domain=domain_name,

@@ -254,6 +254,22 @@ class SmartTenantMiddleware(TenantMainMiddleware):
                     )
                     return None
             
+            # 2) Fallback: resolver el tenant del usuario (tokens antiguos sin claim)
+            user_id = token.get('user_id')
+            if user_id:
+                from django.contrib.auth import get_user_model
+                from base_agrotech.models import Client
+                User = get_user_model()
+                connection.set_schema_to_public()
+                user = User.objects.filter(id=user_id).only('tenant_id').first()
+                if user and user.tenant_id:
+                    try:
+                        tenant = Client.objects.get(id=user.tenant_id)
+                        if tenant.schema_name != get_public_schema_name():
+                            return tenant
+                    except Client.DoesNotExist:
+                        pass
+
             # Sin tenant_id en JWT → usar public schema
             return None
         except Exception as exc:

@@ -603,8 +603,21 @@ class TenantScopedModelMixin:
         tenant = getattr(self.request, 'tenant', None)
         if tenant and tenant.schema_name != 'public':
             if hasattr(qs.model, 'tenant_id'):
-                return qs.filter(tenant_id=tenant.id)
+                from django.db.models import Q
+                # Incluye filas del tenant y las globales/sembradas (tenant_id NULL
+                # dentro de este mismo schema). Sin esto, los catálogos base
+                # (tipos de cultivo, etc.) quedaban invisibles.
+                return qs.filter(Q(tenant_id=tenant.id) | Q(tenant_id__isnull=True))
         return qs
+
+    def perform_create(self, serializer):
+        """Asigna tenant_id al crear, para que el registro sea visible luego."""
+        tenant = getattr(self.request, 'tenant', None)
+        model = getattr(getattr(serializer, 'Meta', None), 'model', None)
+        if tenant and model is not None and hasattr(model, 'tenant_id'):
+            serializer.save(tenant_id=tenant.id)
+        else:
+            serializer.save()
 
 
 # ---------------------------------------------------------------------------

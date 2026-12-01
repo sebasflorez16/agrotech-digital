@@ -322,7 +322,9 @@ class ParcelViewSet(viewsets.ModelViewSet):
         qs = Parcel.objects.filter(is_deleted=False)
         request = getattr(self, 'request', None)
         if request is not None and hasattr(request, 'tenant') and request.tenant:
-            qs = qs.filter(tenant_id=request.tenant.id)
+            from django.db.models import Q
+            # Incluye parcelas del tenant y legadas sin tenant_id (mismo schema).
+            qs = qs.filter(Q(tenant_id=request.tenant.id) | Q(tenant_id__isnull=True))
         return qs
 
     def perform_create(self, serializer):
